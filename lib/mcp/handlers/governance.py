@@ -61,6 +61,7 @@ def h_quality_gate(args):
         count, files = get_git_status()
         if count > MAX_ALLOWED_CHANGES:
             return {
+                "ok": False,
                 "passed": False,
                 "stage": "contencion",
                 "message": f"Freno de contención: {count} archivos modificados (límite {MAX_ALLOWED_CHANGES}).",
@@ -69,10 +70,11 @@ def h_quality_gate(args):
 
         result = invoke(execute_tests_and_collect_errors)
         if not result["ok"]:
-            return {"passed": False, "stage": "tests", "error": result["error"], "log": result["log"]}
+            return {"ok": False, "passed": False, "stage": "tests", "error": result["error"], "log": result["log"]}
 
         passed, errors = result["value"]
         return {
+            "ok": passed,
             "passed": passed,
             "stage": "tests",
             "modified_files": count,
@@ -97,24 +99,26 @@ def h_commit(args):
 
         message = (args.get("message") or "").strip()
         if not message:
-            return {"committed": False, "error": "Falta 'message'."}
+            return {"ok": False, "committed": False, "error": "Falta 'message'."}
 
         lowered = message.lower()
         for pattern, reason in FORBIDDEN_ATTRIBUTION:
             if re.search(pattern, lowered):
-                return {"committed": False, "error": f"Mensaje rechazado por gobernanza: {reason}."}
+                return {"ok": False, "committed": False, "error": f"Mensaje rechazado por gobernanza: {reason}."}
 
         if not CONVENTIONAL_COMMIT.match(message):
             return {
+                "ok": False,
                 "committed": False,
                 "error": "El mensaje debe ser Conventional Commits, ej: feat(game): add orbital physics.",
             }
 
         count, files = get_git_status()
         if count == 0:
-            return {"committed": False, "error": "No hay cambios para commitear."}
+            return {"ok": False, "committed": False, "error": "No hay cambios para commitear."}
         if count > MAX_ALLOWED_CHANGES:
             return {
+                "ok": False,
                 "committed": False,
                 "error": f"Freno de contención: {count} archivos (límite {MAX_ALLOWED_CHANGES}).",
                 "files": files,
@@ -123,10 +127,11 @@ def h_commit(args):
         subprocess.run(["git", "add", "-A"], capture_output=True, text=True)
         commit = subprocess.run(["git", "commit", "-m", message], capture_output=True, text=True)
         if commit.returncode != 0:
-            return {"committed": False, "error": (commit.stderr or commit.stdout).strip()}
+            return {"ok": False, "committed": False, "error": (commit.stderr or commit.stdout).strip()}
 
         head = subprocess.run(["git", "rev-parse", "--short", "HEAD"], capture_output=True, text=True)
         return {
+            "ok": True,
             "committed": True,
             "message": message,
             "files": files,

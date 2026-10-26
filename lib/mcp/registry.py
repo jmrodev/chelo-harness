@@ -6,7 +6,7 @@ mantiene aparte de `protocol.py` porque cambia cuando agregás una tool, no
 cuando cambiás el transporte.
 """
 
-from .handlers import agents, channels, contract, governance, mock, workspace
+from .handlers import channels, contract, governance, mock, workspace
 from .schema import schema
 
 
@@ -131,35 +131,7 @@ TOOLS = [
         },
         ["text"],
     ),
-    # --- Agentes ----------------------------------------------------------
-    _tool(
-        "chelo_agent_turn",
-        "Invoca un agente del arnés (story-agent, spec-architect, qa-tester, lead-architect, frontend-dev, "
-        "backend-dev, git-agent) y devuelve el artefacto. Con use_tools=true entra en modo autónomo: lee "
-        "archivos, lista directorios y escribe dentro de docs/. Consume la API key configurada.",
-        agents.h_agent_turn,
-        {
-            "role": {"type": "string", "description": "Rol del agente."},
-            "instruction": {"type": "string", "description": "Tarea a ejecutar."},
-            "context": {"type": "string", "description": "Contexto adicional (contrato, historia, diff)."},
-            "out_path": {"type": "string", "description": "Si se indica, escribe el artefacto en esa ruta relativa."},
-            "use_tools": {"type": "boolean", "description": "Habilitar el bucle de function calling (read_file, list_dir, write_doc). Por defecto false."},
-            "max_steps": {"type": "integer", "description": "Máximo de pasos autónomos (por defecto 5)."},
-        },
-        ["role", "instruction"],
-    ),
-    _tool(
-        "chelo_pipeline",
-        "Pipeline Spec-First completo: Story-Agent (BDD) → Spec-Architect (OpenAPI) → QA-Tester (Hurl) → "
-        "verificación real contra el mock. Escribe archivos y consume tokens.",
-        agents.h_pipeline,
-        {
-            "requirement": {"type": "string", "description": "Requerimiento a convertir en contrato."},
-            "project": {"type": "string", "description": "Nombre del proyecto. Por defecto el directorio."},
-            "trace": {"type": "boolean", "description": "Incluir traza de auditoría en el log."},
-        },
-        ["requirement"],
-    ),
+
 ]
 
 TOOL_INDEX = {tool["name"]: tool for tool in TOOLS}

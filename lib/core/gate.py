@@ -6,17 +6,14 @@ Módulo de Quality Gate y disyuntor de seguridad (regla de los 10 archivos).
 import sys
 import subprocess
 from pathlib import Path
-from lib.ui.console import RED, GREEN, YELLOW, CYAN, BOLD, NC, smooth_print
+from lib.core.format import BOLD, CYAN, NC, RED, YELLOW, smooth_print
 
 MAX_ALLOWED_CHANGES = 10
 
 def check_git_repo():
-    """Verifica si es un repo git. Si no lo es, auto-inicializa el entorno Spec-First automáticamente."""
+    """Verifica si el directorio actual es un repositorio Git."""
     res = subprocess.run(["git", "rev-parse", "--is-inside-work-tree"], capture_output=True, text=True)
-    if res.returncode != 0:
-        smooth_print(f"{YELLOW}⚡ Workspace no inicializado con Git. Auto-inicializando entorno Spec-First...{NC}\n", 0.05)
-        from lib.core.init_project import cmd_init
-        cmd_init()
+    return res.returncode == 0
 
 def get_git_status():
     res = subprocess.run(["git", "status", "--porcelain"], capture_output=True, text=True)

@@ -43,8 +43,7 @@ class Base(unittest.TestCase):
 
     def init(self, already_in_repo=False):
         """Corre cmd_init silenciando la presentación."""
-        with mock.patch.object(init_project, "banner"), \
-                mock.patch.object(init_project, "smooth_print"), \
+        with mock.patch.object(init_project, "smooth_print"), \
                 mock.patch.object(init_project, "_inside_git_repo", return_value=already_in_repo), \
                 mock.patch.object(init_project.subprocess, "run") as run, \
                 redirect_stdout(io.StringIO()):

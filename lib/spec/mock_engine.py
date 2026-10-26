@@ -9,7 +9,6 @@ import json
 import shutil
 import subprocess
 from pathlib import Path
-from lib.ui.console import RED, GREEN, YELLOW, CYAN, BLUE, BOLD, NC, banner
 
 PRISM_PORT = 4010
 BACKEND_PORT = 8000
@@ -142,41 +141,4 @@ def run_native_python_mock(spec_path, port=PRISM_PORT):
         try:
             httpd.serve_forever()
         except KeyboardInterrupt:
-            print(f"\n{YELLOW}Servidor Mock detenido.{NC}")
-
-def cmd_mock():
-    banner()
-    spec = find_openapi_spec()
-    if not spec:
-        print(f"{RED}❌ No se encontró archivo de especificación OpenAPI (*.yaml) en el repositorio.{NC}")
-        print(f"{YELLOW}Tip: Ejecutá 'chelo-harness init' para crear tu openapi.yaml base.{NC}")
-        sys.exit(1)
-
-    runner = find_prism_runner()
-    if runner:
-        print(f"{BLUE}🚀 Levantando Prism Mock Server desde:{NC} {spec}")
-        print(f"{GREEN}✓ Servidor simulado activo en:{NC} {BOLD}http://localhost:{PRISM_PORT}{NC}")
-        print(f"{YELLOW}Presioná Ctrl+C para detener el mock.{NC}\n")
-        cmd = runner + ["mock", str(spec), "-p", str(PRISM_PORT)]
-        subprocess.run(cmd)
-    else:
-        run_native_python_mock(spec, PRISM_PORT)
-
-def cmd_proxy(backend_url=f"http://localhost:{BACKEND_PORT}"):
-    banner()
-    spec = find_openapi_spec()
-    if not spec:
-        print(f"{RED}❌ No se encontró archivo OpenAPI (*.yaml) para validar el proxy.{NC}")
-        sys.exit(1)
-
-    runner = find_prism_runner()
-    if runner:
-        print(f"{BLUE}🛡️ Levantando Prism Proxy de Validación:{NC}")
-        print(f"   • Contrato: {spec}")
-        print(f"   • Backend Real: {backend_url}")
-        print(f"   • Proxy Validador: {BOLD}http://localhost:{PRISM_PORT}{NC}\n")
-        cmd = runner + ["proxy", str(spec), backend_url, "-p", str(PRISM_PORT), "--validate-request"]
-        subprocess.run(cmd)
-    else:
-        print(f"{RED}❌ Error: Prism Proxy requiere Prism CLI o npx para validar el tráfico.{NC}")
-        print(f"{YELLOW}Instalá Prism como dependencia del proyecto: npm install --save-dev @stoplight/prism-cli{NC}")
+            print("\nServidor Mock detenido.")

@@ -7,7 +7,7 @@ import sys
 import shutil
 import subprocess
 from pathlib import Path
-from lib.ui.console import RED, GREEN, YELLOW, CYAN, BLUE, BOLD, NC, banner, smooth_print
+from lib.core.format import BLUE, BOLD, CYAN, GREEN, NC, RED, YELLOW, smooth_print
 
 def _inside_git_repo():
     """
@@ -22,8 +22,7 @@ def _inside_git_repo():
     return result.returncode == 0 and result.stdout.strip() == "true"
 
 
-def cmd_init():
-    banner()
+def init_project():
     cwd = Path.cwd()
     smooth_print(f"{BLUE}Iniciando Chelo-Harness en:{NC} {cwd}\n", 0.1)
 
@@ -103,3 +102,6 @@ jsonpath "$.status" exists
         smooth_print(f"  {GREEN}✓ Test base de contrato creado:{NC} tests/000_health.hurl", 0.05)
 
     smooth_print(f"\n{GREEN}{BOLD}🎉 Proyecto inicializado con éxito bajo Spec-First.{NC}\n", 0.1)
+
+
+cmd_init = init_project

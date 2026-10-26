@@ -29,8 +29,9 @@ def role_candidates(home=None, cwd=None, package_root=None):
 
     return [
         cwd / "agents",
-        home / ".local" / "share" / "chelo" / "agents",
         package_root / "agents",
+        home / ".local" / "share" / "chelo" / "agents",
+        home / ".local" / "share" / "chelo-harness" / "agents",
         package_root / "lib" / "agents",
         home / ".local" / "lib" / "chelo" / "agents",
     ]

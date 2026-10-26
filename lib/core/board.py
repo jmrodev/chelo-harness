@@ -11,11 +11,7 @@ Toda la lógica devuelve datos; la presentación queda en `cmd_board_*` y en el 
 import re
 import shutil
 import subprocess
-import webbrowser
 from pathlib import Path
-
-from lib.core.gate import check_git_repo
-from lib.ui.console import BLUE, BOLD, CYAN, GREEN, NC, RED, YELLOW, banner, smooth_print
 
 WORKFLOW_RELATIVE = Path(".github/workflows/board.yml")
 
@@ -196,45 +192,3 @@ def board_init(force=False):
         "manual_steps": not pages_ok,
         "next": "Commit y push del workflow para que Actions despliegue el tablero.",
     }
-
-
-def cmd_board_init(force=False):
-    banner()
-    check_git_repo()
-    result = board_init(force=force)
-    if not result["ok"]:
-        print(f"{RED}❌ {result['error']}{NC}")
-        return result
-
-    status = "ya existía" if not result["created"] else "creado"
-    print(f"{GREEN}✓ Workflow {status}:{NC} {CYAN}{result['workflow']}{NC}")
-
-    if result["pages_configured"]:
-        print(f"{GREEN}✓ {result['pages_detail']}{NC}")
-    else:
-        print(f"{YELLOW}ℹ️  Pages no se configuró automáticamente:{NC} {result['pages_detail']}")
-        if result["slug"]:
-            print(f"   Abrí {CYAN}https://github.com/{result['slug']}/settings/pages{NC}")
-            print(f"   y elegí {BOLD}Source → GitHub Actions{NC}.")
-
-    if result["url"]:
-        print(f"\n{BOLD}Tablero:{NC} {GREEN}{result['url']}{NC}")
-    print(f"{YELLOW}⚠️  {result['next']}{NC}\n")
-    return result
-
-
-def cmd_board_open():
-    banner()
-    slug = repo_slug()
-    url = board_url(slug)
-    if not url:
-        print(f"{RED}❌ No pude resolver el remoto origin de GitHub.{NC}")
-        return None
-
-    print(f"{BLUE}🌐 Abriendo el tablero del proyecto...{NC}")
-    print(f"   {GREEN}{url}{NC}\n")
-    try:
-        webbrowser.open(url)
-    except Exception:
-        print(f"{YELLOW}No pude abrir el navegador. Entrá manualmente al enlace de arriba.{NC}")
-    return url

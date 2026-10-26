@@ -57,8 +57,7 @@ class TestCheloMcp(unittest.TestCase):
             "chelo_status", "chelo_audit_changes", "chelo_stack", "chelo_doctor",
             "chelo_spec_read", "chelo_mock_start", "chelo_mock_stop", "chelo_mock_status",
             "chelo_contract_test", "chelo_quality_gate", "chelo_init", "chelo_sync",
-            "chelo_slack_post", "chelo_agent_turn", "chelo_pipeline", "chelo_commit",
-            "chelo_board_init", "chelo_board_url",
+            "chelo_slack_post", "chelo_commit", "chelo_board_init", "chelo_board_url",
         }
         self.assertEqual(set(names), expected)
         self.assertEqual(len(names), len(set(names)), "Los nombres de tools no deben repetirse")
@@ -87,11 +86,19 @@ class TestCheloMcp(unittest.TestCase):
         responses, _ = speak([call_tool("chelo_no_existe")])
         self.assertTrue(responses[0]["result"]["isError"])
 
-    def test_agent_turn_rejects_unknown_role(self):
-        responses, _ = speak([call_tool("chelo_agent_turn", {"role": "no-existe", "instruction": "x"})])
-        payload = json.loads(responses[0]["result"]["content"][0]["text"])
-        self.assertFalse(payload["ok"])
-        self.assertIn("story-agent", payload["available_roles"])
+    def test_prompts_list_and_get(self):
+        responses, _ = speak([
+            {"jsonrpc": "2.0", "id": 10, "method": "prompts/list"},
+            {"jsonrpc": "2.0", "id": 11, "method": "prompts/get",
+             "params": {"name": "torvalds-reviewer", "arguments": {"instruction": "test"}}},
+        ])
+        prompts = [p["name"] for p in responses[0]["result"]["prompts"]]
+        self.assertIn("torvalds-reviewer", prompts)
+        self.assertIn("story-agent", prompts)
+
+        get_res = responses[1]["result"]
+        self.assertIn("Torvalds Code Reviewer", get_res["messages"][0]["content"]["text"])
+        self.assertIn("test", get_res["messages"][0]["content"]["text"])
 
     def test_stdout_is_pure_json(self):
         """Ninguna librería puede contaminar el canal del protocolo."""

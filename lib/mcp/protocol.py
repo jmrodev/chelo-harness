@@ -18,7 +18,7 @@ SERVER_INFO = {"name": "chelo-harness", "version": "1.1.0"}
 
 INSTRUCTIONS = (
     "Chelo-Harness expone gobernanza Spec-First: contrato OpenAPI, mock, tests Hurl, "
-    "freno de 10 archivos, canales ágiles y agentes confinados. Empezá por chelo_status."
+    "freno de 10 archivos y canales ágiles. Empezá por chelo_status."
 )
 
 
@@ -48,15 +48,15 @@ def error(request_id, code, message):
 def _is_error_payload(payload):
     if not isinstance(payload, dict):
         return False
-    if payload.get("passed") is False:
-        return True
-    if payload.get("ok") is False and "error" in payload:
-        return True
-    if payload.get("committed") is False:
-        return True
-    if payload.get("started") is False and payload.get("already_running") is not True:
-        return True
-    return "error" in payload and payload.get("ok") is not True
+    if "ok" in payload:
+        return not payload["ok"]
+    if "passed" in payload:
+        return not payload["passed"]
+    if "committed" in payload:
+        return not payload["committed"]
+    if "started" in payload:
+        return not payload["started"] and payload.get("already_running") is not True
+    return "error" in payload
 
 
 def call_tool(name, arguments):
@@ -85,8 +85,56 @@ def _initialize(request_id, params):
         "result": {
             "protocolVersion": params.get("protocolVersion") or PROTOCOL_VERSION,
             "serverInfo": SERVER_INFO,
-            "capabilities": {"tools": {"listChanged": False}},
+            "capabilities": {
+                "tools": {"listChanged": False},
+                "prompts": {"listChanged": False},
+            },
             "instructions": INSTRUCTIONS,
+        },
+    }
+
+
+def _prompts_list(request_id):
+    from lib.core.resources import available_roles
+
+    return {
+        "jsonrpc": "2.0",
+        "id": request_id,
+        "result": {
+            "prompts": [
+                {
+                    "name": role,
+                    "description": f"Directivas y contexto para el rol de {role}.",
+                    "arguments": [
+                        {"name": "instruction", "description": "Instrucción o tarea específica.", "required": False}
+                    ],
+                }
+                for role in available_roles()
+            ]
+        },
+    }
+
+
+def _prompts_get(request_id, params):
+    from lib.core.runner import get_agent_prompt
+
+    name = (params or {}).get("name", "")
+    content = get_agent_prompt(name)
+    if not content:
+        return {
+            "jsonrpc": "2.0",
+            "id": request_id,
+            "error": {"code": -32602, "message": f"Prompt no encontrado: {name}"},
+        }
+
+    instruction = (params or {}).get("arguments", {}).get("instruction")
+    text = content if not instruction else f"{content}\n\n## Instrucción específica:\n{instruction}"
+    return {
+        "jsonrpc": "2.0",
+        "id": request_id,
+        "result": {
+            "description": f"Directivas para el rol {name}",
+            "messages": [{"role": "user", "content": {"type": "text", "text": text}}],
         },
     }
 
@@ -123,6 +171,10 @@ def handle(request):
         return _tools_list(request_id)
     if method == "tools/call":
         return _tools_call(request_id, params)
+    if method == "prompts/list":
+        return _prompts_list(request_id)
+    if method == "prompts/get":
+        return _prompts_get(request_id, params)
     if method == "ping":
         return {"jsonrpc": "2.0", "id": request_id, "result": {}}
 

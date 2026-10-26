@@ -11,7 +11,7 @@ import shutil
 import subprocess
 from pathlib import Path
 from lib.spec.mock_engine import find_openapi_spec, find_prism_runner, PRISM_PORT
-from lib.ui.console import RED, GREEN, YELLOW, BOLD, NC, banner
+from lib.core.format import BOLD, GREEN, NC, RED, YELLOW
 
 def find_hurl_runner():
     """Detecta hurl en PATH o en ~/.local/bin/hurl."""
@@ -127,10 +127,3 @@ def execute_tests_and_collect_errors():
     else:
         print(f"\n{RED}{BOLD}❌ {failed} prueba(s) fallaron contra el contrato OpenAPI.{NC}\n")
         return False, errors
-
-def cmd_test():
-    banner()
-    passed, _ = execute_tests_and_collect_errors()
-    if not passed:
-        sys.exit(1)
-    return passed

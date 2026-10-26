@@ -241,30 +241,6 @@ class BoardInit(unittest.TestCase):
         self.assertFalse(result["manual_steps"])
 
 
-class CommandPresentation(unittest.TestCase):
-    """La CLI informa si creó o encontró el workflow: son acciones distintas."""
-
-    def _run(self, created):
-        result = {
-            "ok": True, "workflow": "x", "created": created, "slug": "jmrodev/repo",
-            "pages_configured": True, "pages_detail": "ok",
-            "url": "https://jmrodev.github.io/repo/", "manual_steps": False, "next": "push",
-        }
-        buffer = io.StringIO()
-        with mock.patch.object(board, "check_git_repo"), \
-                mock.patch.object(board, "banner"), \
-                mock.patch.object(board, "board_init", return_value=result), \
-                redirect_stdout(buffer):
-            board.cmd_board_init()
-        return buffer.getvalue()
-
-    def test_it_says_created(self):
-        self.assertIn("creado", self._run(True))
-
-    def test_it_says_it_already_existed(self):
-        self.assertIn("ya existía", self._run(False))
-
-
 class DefaultBranch(unittest.TestCase):
     """La rama del disparador sale del repo destino, no de una constante."""
 

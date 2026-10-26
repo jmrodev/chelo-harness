@@ -102,14 +102,6 @@ class TestSingleImplementation(unittest.TestCase):
             self.assertEqual(runtime.agents_dir(), sentinel)
         shared.assert_called_once()
 
-    def test_cli_delegates_to_the_shared_lookup(self):
-        """Idem para la CLI: los roles salen de `lib.core.resources`."""
-        from unittest import mock
-
-        from lib.orchestration import cli
-
-        self.assertIs(cli.available_roles, resources.available_roles)
-
 
 if __name__ == "__main__":
     unittest.main()

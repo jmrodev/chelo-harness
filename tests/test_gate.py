@@ -101,24 +101,16 @@ class AuditChangesRule(unittest.TestCase):
 
 class CheckGitRepo(unittest.TestCase):
 
-    def test_inside_a_repo_does_not_initialize(self):
-        with mock.patch.object(subprocess, "run", return_value=_fake_git("", 0)), \
-                mock.patch("lib.core.init_project.cmd_init") as init:
-            gate.check_git_repo()
+    def test_inside_a_repo_returns_true(self):
+        with mock.patch.object(subprocess, "run", return_value=_fake_git("", 0)):
+            self.assertTrue(gate.check_git_repo())
 
-        init.assert_not_called()
-
-    def test_outside_a_repo_initializes_once(self):
-        with mock.patch.object(subprocess, "run", return_value=_fake_git("", 128)), \
-                mock.patch.object(gate, "smooth_print"), \
-                mock.patch("lib.core.init_project.cmd_init") as init:
-            gate.check_git_repo()
-
-        init.assert_called_once_with()
+    def test_outside_a_repo_returns_false_without_side_effects(self):
+        with mock.patch.object(subprocess, "run", return_value=_fake_git("", 128)):
+            self.assertFalse(gate.check_git_repo())
 
     def test_detection_uses_git_rev_parse(self):
-        with mock.patch.object(subprocess, "run", return_value=_fake_git("", 0)) as run, \
-                mock.patch("lib.core.init_project.cmd_init"):
+        with mock.patch.object(subprocess, "run", return_value=_fake_git("", 0)) as run:
             gate.check_git_repo()
 
         run.assert_called_once_with(
