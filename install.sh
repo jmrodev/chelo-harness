@@ -1,153 +1,49 @@
 #!/usr/bin/env bash
-# install.sh — Instalador de chelo-harness para Linux y macOS
+# ==============================================================================
+# Chelo-Harness One-Line Installer
+# Usage: curl -fsSL https://raw.githubusercontent.com/jmrodev/chelo-harness/main/install.sh | bash
+# ==============================================================================
 set -euo pipefail
 
-echo "🛡️  Instalando Chelo-Harness..."
+REPO_URL="https://github.com/jmrodev/chelo-harness.git"
+INSTALL_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/chelo-harness"
+BIN_DIR="${HOME}/.local/bin"
 
-BIN_DIR="$HOME/.local/bin"
-LIB_DIR="$HOME/.local/lib/chelo"
-AGENTS_DIR="$HOME/.local/share/chelo/agents"
+echo "🛡️  Instalando Chelo-Harness (MCP Server)..."
 
-mkdir -p "$BIN_DIR" "$LIB_DIR" "$AGENTS_DIR"
+mkdir -p "$BIN_DIR"
 
-BASE_URL="https://raw.githubusercontent.com/jmrodev/chelo-harness/main"
-
-# Descargar ejecutable principal
-curl -fsSL "$BASE_URL/bin/chelo-harness" -o "$BIN_DIR/chelo-harness"
-chmod +x "$BIN_DIR/chelo-harness"
-
-# Descargar librería de canales y ui dashboard
-curl -fsSL "$BASE_URL/lib/chelo_channels.py" -o "$LIB_DIR/chelo_channels.py"
-curl -fsSL "$BASE_URL/lib/ui_dashboard.py" -o "$LIB_DIR/ui_dashboard.py"
-
-# Descargar roles de agentes confinados
-for agent in lead-architect story-agent spec-architect qa-tester frontend-dev backend-dev git-agent; do
-  curl -fsSL "$BASE_URL/agents/${agent}.md" -o "$AGENTS_DIR/${agent}.md" 2>/dev/null || true
-done
-
-echo "✓ Chelo-Harness instalado en $BIN_DIR/chelo-harness"
-echo ""
-
-# Detección de arquitectura y SO
-OS="$(uname -s | tr '[:upper:]' '[:lower:]')"
-ARCH="$(uname -m)"
-case "$ARCH" in
-  x86_64) ARCH_ALT="amd64" ;;
-  aarch64|arm64) ARCH_ALT="arm64" ;;
-  *) ARCH_ALT="amd64" ;;
-esac
-
-install_hurl() {
-  echo "📦 Instalando paquete oficial de Hurl..."
-  HURL_VERSION="8.0.1"
-  TMP_DIR="$(mktemp -d)"
-
-  # Si estamos en Debian/Ubuntu y hay sudo/apt, usar apt con el .deb oficial
-  if [ -f /etc/debian_version ] && command -v apt >/dev/null 2>&1; then
-    DEB_URL="https://github.com/Orange-OpenSource/hurl/releases/download/${HURL_VERSION}/hurl_${HURL_VERSION}_${ARCH_ALT}.deb"
-    if curl -fsSL -o "$TMP_DIR/hurl.deb" "$DEB_URL" 2>/dev/null; then
-      if [ "$(id -u)" -eq 0 ]; then
-        apt install -y "$TMP_DIR/hurl.deb"
-      elif command -v sudo >/dev/null 2>&1; then
-        sudo apt install -y "$TMP_DIR/hurl.deb"
-      fi
-    fi
-  fi
-
-  # Fallback a binario en ~/.local/bin si no se instaló a nivel sistema
-  if ! command -v hurl >/dev/null 2>&1; then
-    echo "   (Instalando binario estático en $BIN_DIR/hurl)"
-    if [ "$OS" = "linux" ]; then
-      curl -fsSL "https://github.com/Orange-OpenSource/hurl/releases/download/${HURL_VERSION}/hurl-${HURL_VERSION}-${ARCH}-unknown-linux-gnu.tar.gz" | tar -xz -C "$TMP_DIR"
-      cp "$TMP_DIR/hurl-${HURL_VERSION}-${ARCH}-unknown-linux-gnu/bin/hurl" "$BIN_DIR/hurl"
-      chmod +x "$BIN_DIR/hurl"
-    fi
-  fi
-
-  rm -rf "$TMP_DIR"
-  echo "  ✓ Hurl instalado correctamente."
-}
-
-install_prism() {
-  echo "📦 Instalando binario oficial standalone de Prism en $BIN_DIR..."
-  PRISM_URL="https://github.com/stoplightio/prism/releases/download/v5.12.0/prism-cli-linux"
-  if [ "$OS" = "darwin" ]; then
-    PRISM_URL="https://github.com/stoplightio/prism/releases/download/v5.12.0/prism-cli-macos"
-  fi
-  curl -fsSL "$PRISM_URL" -o "$BIN_DIR/prism"
-  chmod +x "$BIN_DIR/prism"
-  echo "  ✓ Prism standalone instalado correctamente (soporte 100% offline)."
-}
-
-install_gh() {
-  echo "📦 Instalando binario oficial de GitHub CLI (gh) en $BIN_DIR..."
-  GH_VERSION="2.103.0"
-  TMP_DIR="$(mktemp -d)"
-  curl -fsSL "https://github.com/cli/cli/releases/download/v${GH_VERSION}/gh_${GH_VERSION}_linux_${ARCH_ALT}.tar.gz" | tar -xz -C "$TMP_DIR"
-  cp "$TMP_DIR/gh_${GH_VERSION}_linux_${ARCH_ALT}/bin/gh" "$BIN_DIR/gh"
-  chmod +x "$BIN_DIR/gh"
-  rm -rf "$TMP_DIR"
-  echo "  ✓ gh instalado correctamente."
-}
-
-install_opencode() {
-  echo "📦 Instalando OpenCode CLI en el sistema..."
-  curl -fsSL https://opencode.ai/install | bash
-  echo "  ✓ OpenCode instalado."
-}
-
-# Si se pasa el flag --upgrade o no existen, instala/actualiza las binarias oficiales
-UPGRADE_ALL=false
-if [ "${1:-}" = "--upgrade" ] || [ "${1:-}" = "update" ]; then
-  UPGRADE_ALL=true
-fi
-
-echo "Resolviendo y asegurando dependencias profesionales:"
-
-# 1. Hurl
-if [ "$UPGRADE_ALL" = true ] || (! command -v hurl >/dev/null 2>&1 && [ ! -x "$BIN_DIR/hurl" ]); then
-  install_hurl
+# 1. Asegurar clon / actualización en XDG_DATA_HOME
+if [ -d "$INSTALL_DIR/.git" ]; then
+    echo "📦 Actualizando repositorio existente en $INSTALL_DIR..."
+    git -C "$INSTALL_DIR" pull --ff-only
 else
-  echo "  ✓ Hurl detectado"
+    echo "📦 Clonando repositorio en $INSTALL_DIR..."
+    rm -rf "$INSTALL_DIR"
+    git clone --depth 1 "$REPO_URL" "$INSTALL_DIR"
 fi
 
-# 2. GitHub CLI (gh)
-if [ "$UPGRADE_ALL" = true ] || (! command -v gh >/dev/null 2>&1 && [ ! -x "$BIN_DIR/gh" ]); then
-  install_gh
+# 2. Instalar herramienta en ~/.local/bin/chelo-mcp
+if command -v uv >/dev/null 2>&1; then
+    echo "⚡ Usando uv para instalar chelo-mcp..."
+    uv tool install --force "$INSTALL_DIR"
+elif command -v pipx >/dev/null 2>&1; then
+    echo "🐍 Usando pipx para instalar chelo-mcp..."
+    pipx install --force "$INSTALL_DIR"
 else
-  echo "  ✓ GitHub CLI (gh) detectado"
+    echo "🔗 Creando wrapper ligero en $BIN_DIR/chelo-mcp..."
+    cat << 'EOF' > "$BIN_DIR/chelo-mcp"
+#!/usr/bin/env bash
+exec python3 "${XDG_DATA_HOME:-$HOME/.local/share}/chelo-harness/lib/chelo_mcp.py" "$@"
+EOF
+    chmod +x "$BIN_DIR/chelo-mcp"
 fi
 
-# 3. OpenCode
-if [ -x "$HOME/.opencode/bin/opencode" ] || [ -x "$BIN_DIR/opencode" ] || command -v opencode >/dev/null 2>&1; then
-  echo "  ✓ OpenCode detectado en disco (omitiendo descarga)"
-elif [ "$UPGRADE_ALL" = true ] || ! command -v opencode >/dev/null 2>&1; then
-  install_opencode
+# 3. Verificar si ~/.local/bin está en el PATH
+if [[ ":$PATH:" != *":$BIN_DIR:"* ]]; then
+    echo "⚠️  Nota: Asegúrate de tener '$BIN_DIR' en tu PATH (ej. en tu ~/.bashrc, ~/.zshrc o config.fish)."
 fi
 
-# 4. Prism (Offline Standalone)
-if [ "$UPGRADE_ALL" = true ] || (! command -v prism >/dev/null 2>&1 && [ ! -x "$BIN_DIR/prism" ]); then
-  install_prism
-else
-  echo "  ✓ Prism CLI detectado"
-fi
-
-install_agy() {
-  # Verificar si la CPU soporta la instrucción obligatoria pclmulqdq requerida por Antigravity
-  if grep -m 1 flags /proc/cpuinfo 2>/dev/null | grep -q -w "pclmulqdq"; then
-    echo "📦 Instalando Google Antigravity CLI (agy) oficial..."
-    curl -fsSL https://antigravity.google/cli/install.sh | bash
-    echo "  ✓ Antigravity CLI instalado."
-  else
-    echo "  ○ Antigravity CLI omitido (la CPU no cuenta con la instrucción de hardware pclmul requerida)."
-  fi
-}
-
-# 5. Antigravity (AGY)
-if ! command -v agy >/dev/null 2>&1 && [ ! -x "$BIN_DIR/agy" ]; then
-  install_agy
-else
-  echo "  ✓ Antigravity CLI detectado"
-fi
-echo ""
-echo "🚀 ¡Listo! Ejecutá 'chelo-harness' en cualquier repositorio Git para arrancar."
+echo "✅ Chelo-Harness instalado correctamente:"
+echo "   Binario: $BIN_DIR/chelo-mcp"
+echo "   Comando MCP listo para AGY, OpenCode y Claude Code."
