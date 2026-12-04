@@ -86,7 +86,7 @@ MAX_ALLOWED_CHANGES = 10
 PRISM_PORT = 4010
 BACKEND_PORT = 8000
 ALL_AGENT_ENGINES = ["agy", "opencode", "claude"]
-CH_VERSION = "0.1.0"
+CH_VERSION = "0.1.1"
 
 # Modo de visibilidad activo: zen | chusma | control | dashboard.
 # 'chusma' es el comportamiento histórico (streaming en vivo de los agentes).
