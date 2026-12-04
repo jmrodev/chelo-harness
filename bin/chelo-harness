@@ -745,8 +745,9 @@ def build_agent_cmd(engine, prompt, interactive=False):
         # No-interactivo: 'claude -p' lee el prompt por stdin (soporta prompts largos).
         return ["claude", prompt] if interactive else ["claude", "-p", "--dangerously-skip-permissions"]
     if engine == "opencode":
-        # 'run' acepta prompt como argumento y mantiene sesión interactiva si no se pasa
-        return ["opencode", "run", prompt]
+        # Interactivo: 'opencode --prompt' abre la TUI completa con el prompt inicial.
+        # No-interactivo: 'opencode run' procesa el mensaje y sale (modo script).
+        return ["opencode", "--prompt", prompt] if interactive else ["opencode", "run", prompt]
     return None
 
 def run_agent_command(engine, prompt, interactive=False):

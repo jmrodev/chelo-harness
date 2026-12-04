@@ -59,6 +59,7 @@ check("cmd claude interactive hereda TTY", chelo.build_agent_cmd("claude", "p", 
 check("cmd agy --print", chelo.build_agent_cmd("agy", "p", False) == ["agy", "--print", "p"])
 check("cmd agy interactive", chelo.build_agent_cmd("agy", "p", True) == ["agy", "--prompt-interactive", "p"])
 check("cmd opencode run", chelo.build_agent_cmd("opencode", "p", False) == ["opencode", "run", "p"])
+check("cmd opencode interactive abre TUI", chelo.build_agent_cmd("opencode", "p", True) == ["opencode", "--prompt", "p"])
 
 # 4. get_agent_order: env > config > default. La env es un override EXACTO
 # (devuelve solo lo escrito; permite excluir motores), no agrega el resto al final.
