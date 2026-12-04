@@ -55,6 +55,7 @@ check("interactivo no repite prompt en otro motor (rc 3)", rc == 3, f"rc={rc}")
 
 # 3. build_agent_cmd por motor
 check("cmd claude -p", chelo.build_agent_cmd("claude", "p", False) == ["claude", "-p", "--dangerously-skip-permissions"])
+check("cmd claude interactive hereda TTY", chelo.build_agent_cmd("claude", "p", True) == ["claude", "p"])
 check("cmd agy --print", chelo.build_agent_cmd("agy", "p", False) == ["agy", "--print", "p"])
 check("cmd agy interactive", chelo.build_agent_cmd("agy", "p", True) == ["agy", "--prompt-interactive", "p"])
 check("cmd opencode run", chelo.build_agent_cmd("opencode", "p", False) == ["opencode", "run", "p"])
@@ -69,6 +70,9 @@ check("default sin env ni config", chelo.get_agent_order() == ["agy", "opencode"
 
 # 5. find_agent_runner: los 3 shims existen -> devuelve el primero del orden (agy)
 check("find_agent_runner respeta orden", chelo.find_agent_runner() == "agy", chelo.find_agent_runner())
+
+# 5b. Comparación de versiones: 2 y 3 componentes deben ser equivalentes
+check("_version_tuple 5.12 == 5.12.0", chelo._version_tuple("5.12") == chelo._version_tuple("5.12.0"))
 
 # 6. Cascada completa: agy falla (7) -> claude falla (3) -> agotado -> rc 1
 os.environ["CHELO_AGENT_ORDER"] = "agy,claude"

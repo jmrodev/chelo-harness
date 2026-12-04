@@ -683,7 +683,9 @@ def build_agent_cmd(engine, prompt, interactive=False):
     if engine == "agy":
         return ["agy", "--prompt-interactive", prompt] if interactive else ["agy", "--print", prompt]
     if engine == "claude":
-        return ["claude"] if interactive else ["claude", "-p", "--dangerously-skip-permissions"]
+        # Interactivo: 'claude "<prompt>"' abre la sesión con el prompt inicial (stdin en TTY).
+        # No-interactivo: 'claude -p' lee el prompt por stdin (soporta prompts largos).
+        return ["claude", prompt] if interactive else ["claude", "-p", "--dangerously-skip-permissions"]
     if engine == "opencode":
         # 'run' acepta prompt como argumento y mantiene sesión interactiva si no se pasa
         return ["opencode", "run", prompt]
@@ -707,7 +709,6 @@ def run_agent_command(engine, prompt, interactive=False):
     else:
         candidates = [engine] + [e for e in order if e != engine]
 
-    last_engine = engine
     for idx, candidate in enumerate(candidates):
         cmd = build_agent_cmd(candidate, prompt, interactive)
         if not cmd or not agent_engine_exists(candidate):
@@ -717,12 +718,13 @@ def run_agent_command(engine, prompt, interactive=False):
             smooth_print(f"{YELLOW}↪ Reintentando con motor auxiliar: {agent_engine_label(candidate)}...{NC}", 0.05)
 
         try:
-            result = subprocess.run(cmd, input=prompt if candidate == "claude" else None, text=True)
-        except FileNotFoundError:
+            # Solo el modo no-interactivo de Claude recibe el prompt por stdin; el resto ya lo
+            # lleva como argumento. En sesiones interactivas hay que heredar el TTY real.
+            stdin_input = prompt if (candidate == "claude" and not interactive) else None
+            result = subprocess.run(cmd, input=stdin_input, text=True)
+        except (FileNotFoundError, OSError):
             if interactive:
                 print(f"{RED}El binario de {agent_engine_label(candidate)} no se pudo lanzar.{NC}")
-                continue
-            last_engine = candidate
             continue
 
         if result.returncode == 0:
@@ -764,6 +766,7 @@ def get_tool_version(binary, version_flag="--version", timeout=4):
 def get_latest_github_release(repo, timeout=3):
     """Consulta la última release publicada en GitHub (API pública). Devuelve None si no hay red; 'none' si el repo no tiene releases."""
     try:
+        import urllib.error
         import urllib.request
         req = urllib.request.Request(
             f"https://api.github.com/repos/{repo}/releases/latest",
@@ -781,7 +784,10 @@ def get_latest_github_release(repo, timeout=3):
         return None
 
 def _version_tuple(v):
-    return tuple(int(x) for x in v.split("."))
+    # Rellena a 3 componentes para que "5.12" y "5.12.0" comparen igual (una tupla más
+    # corta se considera menor en Python y dispararía avisos de actualización falsos).
+    parts = [int(x) for x in v.split(".")]
+    return tuple((parts + [0, 0, 0])[:3])
 
 def format_doctor_line(label, binary, version_flag="--version", pinned=None, latest_repo=None):
     """Devuelve el texto de estado de una herramienta con su versión y si hay actualización."""
