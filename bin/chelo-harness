@@ -830,7 +830,9 @@ def cmd_doctor(auto_fix=False):
 
     # 1. Hurl
     hurl_runner = find_hurl_runner()
-    line = format_doctor_line("Hurl", hurl_runner, pinned=PINNED_VERSIONS["hurl"], latest_repo="Orange-OpenSource/hurl") if hurl_runner else None
+    # Para herramientas fijadas comparamos solo contra el pin: 'update' instala el pin,
+    # no la última release. Mezclar ambos mensajes confunde al usuario.
+    line = format_doctor_line("Hurl", hurl_runner, pinned=PINNED_VERSIONS["hurl"]) if hurl_runner else None
     if line:
         print(f"  {line}")
     else:
@@ -838,7 +840,7 @@ def cmd_doctor(auto_fix=False):
 
     # 2. GitHub CLI
     gh_bin = shutil.which("gh") or ((Path.home() / ".local/bin/gh").is_file() and str(Path.home() / ".local/bin/gh"))
-    line = format_doctor_line("GitHub CLI (gh)", gh_bin, pinned=PINNED_VERSIONS["gh"], latest_repo="cli/cli") if gh_bin else None
+    line = format_doctor_line("GitHub CLI (gh)", gh_bin, pinned=PINNED_VERSIONS["gh"]) if gh_bin else None
     if line:
         print(f"  {line}")
     else:
