@@ -51,13 +51,33 @@ flowchart TD
 | `chelo-harness board init` | Inyecta el tablero [Daily Board](https://github.com/jmrodev/daily-board) en GitHub Pages. |
 | `chelo-harness board open` | Abre el Daily Board del repositorio en el navegador. |
 | `chelo-harness story` | Inicia entrevista con **Story-Agent (Product Owner)** para modelar BDD. |
-| `chelo-harness agent <rol>` | Lanza un agente confinado (`story`, `spec`, `qa`, `front`, `back`). |
+| `chelo-harness agent <rol>` | Lanza un agente confinado (`story`, `spec`, `qa`, `front`, `back`, `git`). |
+| `chelo-harness setup` | Configura claves API y el **orden de motores** de agentes (predefinido + auxiliares). |
+| `chelo-harness doctor` | Diagnóstico con **versiones instaladas**, detección de binarios rotos y aviso de nuevas versiones. |
+| `chelo-harness --version` | Muestra la versión del propio harness. |
+| `chelo-harness update` | Actualiza chelo-harness y sus herramientas a las versiones fijadas. |
 | `chelo-harness mock` | Levanta **Prism Mock Server** en `:4010` leyendo el `openapi.yaml`. |
 | `chelo-harness proxy [url]` | Levanta **Prism Proxy** validador contra el backend real en `:8000`. |
 | `chelo-harness test` | Ejecuta la batería de pruebas Hurl (`*.hurl`) contra el contrato. |
 | `chelo-harness gate` | Ejecuta el Quality Gate (Freno de 10 cambios + Tests Hurl). |
 | `chelo-harness commit "<msg>"` | Commitea con validaciones de gobernanza (sin firmas artificiales). |
 | `chelo-harness status` | Muestra el estado del workspace bajo las reglas de Chelo. |
+
+### Motores de Agentes (multi-engine)
+
+El harness orquesta **Claude Code CLI**, **Antigravity CLI (AGY)** y **OpenCode** con un orden configurable (el primero es el predefinido, los siguientes son auxiliares de fallback en caliente):
+
+```bash
+# Orden persistente vía asistente
+chelo-harness setup
+
+# O por sesión con variable de entorno
+CHELO_AGENT_ORDER="claude,agy" chelo-harness agent back
+```
+
+Si el motor elegido falla durante una ejecución confinada, el harness reintenta automáticamente con el siguiente de la lista. Detalles en el [Capítulo 04](docs/04-motores-de-agentes-y-configuracion.md).
+
+> 💡 **Claude Code sin API key**: el motor `claude` usa la autenticación propia del CLI de Claude Code (su sesión logueada, incluido un setup de desarrollo con free tier). No necesita `ANTHROPIC_API_KEY`.
 
 ---
 
@@ -66,6 +86,7 @@ flowchart TD
 - [Capítulo 01: Filosofía Spec-First y Contract-Driven](docs/01-filosofia-spec-first.md)
 - [Capítulo 02: Arquitectura, Gobernanza y Frenos de Seguridad](docs/02-arquitectura-y-gobernanza.md)
 - [Capítulo 03: Integración con Daily Board y Metodologías Ágiles](docs/03-integracion-daily-board-y-agile.md)
+- [Capítulo 04: Motores de Agentes, Configuración y Diagnóstico](docs/04-motores-de-agentes-y-configuracion.md)
 
 ---
 

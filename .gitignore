@@ -1,0 +1,7 @@
+# Python
+__pycache__/
+*.pyc
+
+# Artefactos generados por herramientas
+file_structure.json
+test-reports/

@@ -149,5 +149,23 @@ if ! command -v agy >/dev/null 2>&1 && [ ! -x "$BIN_DIR/agy" ]; then
 else
   echo "  ✓ Antigravity CLI detectado"
 fi
+
+install_claude() {
+  echo "📦 Instalando Claude Code CLI (motor de agente opcional)..."
+  curl -fsSL https://claude.ai/install.sh | bash
+  echo "  ✓ Claude Code instalado."
+}
+
+# 6. Claude Code (opcional: el harness lo usa si AGY/OpenCode no están presentes)
+if ! command -v claude >/dev/null 2>&1 && [ ! -x "$BIN_DIR/claude" ]; then
+  echo "  ○ Claude Code no detectado. Instalarlo ahora es opcional (el arnés funciona con AGY u OpenCode)."
+  if [ "${CHELO_INSTALL_CLAUDE:-0}" = "1" ]; then
+    install_claude
+  else
+    echo "    → Para instalarlo después: curl -fsSL https://claude.ai/install.sh | bash"
+  fi
+else
+  echo "  ✓ Claude Code detectado"
+fi
 echo ""
 echo "🚀 ¡Listo! Ejecutá 'chelo-harness' en cualquier repositorio Git para arrancar."

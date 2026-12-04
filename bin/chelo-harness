@@ -2,12 +2,13 @@
 """
 chelo-harness — Coding-Agent Harness con Gobernanza, Sincronización Daily/Canales (Slack/GitHub),
                 Levantamiento de Requerimientos (Fase 0), Spec-First / Docs-as-Code (Mermaid/OpenAPI/Hurl),
-                Prism Mock/Proxy Engine, Detección/Setup de Agentes (OpenCode/AGY/Keys) y Orquestación.
+                Prism Mock/Proxy Engine, Detección/Setup de Agentes (OpenCode/AGY/Claude/Keys) y Orquestación.
 Autor: Juan Marcelo Rodríguez (jmrodev)
 """
 
 import sys
 import os
+import re
 import subprocess
 import shutil
 import time
@@ -84,6 +85,8 @@ NC = "\033[0m"
 MAX_ALLOWED_CHANGES = 10
 PRISM_PORT = 4010
 BACKEND_PORT = 8000
+ALL_AGENT_ENGINES = ["agy", "opencode", "claude"]
+CH_VERSION = "0.1.0"
 
 def render_markdown_smooth(text):
     """Renderiza Markdown con formato rico ANSI, resaltado de sintaxis y tablas."""
@@ -357,6 +360,38 @@ def cmd_setup():
             save_key_to_shells("SLACK_CHANNEL_ID", ch_val)
             print(f"   {GREEN}✓ Canal de Slack configurado: {ch_val}{NC}")
 
+    # 5. ORDEN DE MOTORES DE AGENTES (primero = predefinido, resto = auxiliares)
+    print(f"\n{CYAN}--- 🤖 MOTORES DE AGENTES (prioridad de uso) ---{NC}")
+    engine_names = {"agy": "Antigravity CLI (AGY)", "opencode": "OpenCode", "claude": "Claude Code CLI"}
+    # Solo ofrecer motores que existen en el sistema
+    available = [e for e in ALL_AGENT_ENGINES if agent_engine_exists(e)]
+
+    if not available:
+        print(f"  {YELLOW}○ Ningún motor de agente detectado aún (se instalarán en el orden default).{NC}")
+        preferred_order = list(ALL_AGENT_ENGINES)
+    elif len(available) == 1:
+        print(f"  {GREEN}✓ Un solo motor detectado:{NC} {engine_names[available[0]]} (será el predefinido).")
+        preferred_order = available
+    else:
+        print(f"  Detectados: {', '.join(engine_names[e] for e in available)}")
+        print(f"  El {BOLD}PRIMERO{NC} será el motor PREDEFINIDO; los siguientes sirven como AUXILIARES de fallback.")
+        print(f"  Ejemplo de orden: {YELLOW}claude, agy{NC} → usa Claude y si falla/no está, usa AGY.\n")
+        val = input(f"👉 Escribí el orden por nombre (ej: claude, agy, opencode) [Enter = orden actual]: ").strip()
+        if val:
+            chosen = [e.strip().lower() for e in val.split(",") if e.strip().lower() in ALL_AGENT_ENGINES]
+            if chosen:
+                preferred_order = chosen
+            else:
+                print(f"  {YELLOW}No se reconoció ningún nombre válido; se conserva el orden actual.{NC}")
+                preferred_order = load_agent_order() or list(ALL_AGENT_ENGINES)
+        else:
+            preferred_order = load_agent_order() or list(ALL_AGENT_ENGINES)
+
+    save_agent_order(preferred_order)
+    pretty = " → ".join(engine_names[e] for e in preferred_order)
+    print(f"  {GREEN}✓ Orden de motores guardado:{NC} {BOLD}{pretty}{NC}")
+    print(f"  {CYAN}(Podés cambiarlo sin preguntas con la variable CHELO_AGENT_ORDER='claude,agy'){NC}")
+
     # Asegurar OpenCode
     home = Path.home()
     if not shutil.which("opencode") and not (home / ".local/bin/opencode").is_file() and not (home / ".opencode/bin/opencode").is_file():
@@ -557,12 +592,73 @@ jobs:
     smooth_print(f"  1. {YELLOW}chelo-harness mock &{NC}  (Levanta el servidor simulado en :4010)", 0.08)
     smooth_print(f"  2. {YELLOW}chelo-harness test{NC}    (Ejecuta tests/000_health.hurl)\n", 0.15)
 
+def config_dir():
+    """Directorio de configuración persistente del arnés."""
+    base = os.environ.get("XDG_CONFIG_HOME") or (Path.home() / ".config")
+    d = Path(base) / "chelo-harness"
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+def load_agent_order():
+    """Devuelve la preferencia de motores guardada, o None si nunca se configuró."""
+    cfg = config_dir() / "config.json"
+    try:
+        data = json.loads(cfg.read_text(encoding="utf-8"))
+        order = data.get("agent_order")
+        if isinstance(order, list) and order:
+            return [e for e in order if e in ALL_AGENT_ENGINES]
+    except Exception:
+        pass
+    return None
+
+def save_agent_order(order):
+    """Persiste la preferencia de motores (primero = predefinido, resto = auxiliares)."""
+    order = [e for e in order if e in ALL_AGENT_ENGINES]
+    for e in ALL_AGENT_ENGINES:
+        if e not in order:
+            order.append(e)  # los no elegidos van al final como fallback
+    cfg = config_dir() / "config.json"
+    cfg.write_text(json.dumps({"agent_order": order}, ensure_ascii=False, indent=2), encoding="utf-8")
+
+def get_agent_order():
+    """Orden efectivo de motores: CHELO_AGENT_ORDER > config.json > default histórico (agy, opencode, claude)."""
+    env_order = os.environ.get("CHELO_AGENT_ORDER")
+    if env_order:
+        order = [e.strip().lower() for e in env_order.split(",") if e.strip().lower() in ALL_AGENT_ENGINES]
+        if order:
+            return order
+    return load_agent_order() or list(ALL_AGENT_ENGINES)
+
+def agent_engine_exists(engine):
+    """True si el binario del motor está disponible en el sistema."""
+    if engine == "agy":
+        return bool(shutil.which("agy") or (Path.home() / ".local/bin/agy").is_file())
+    if engine == "opencode":
+        return bool(find_opencode_runner())
+    if engine == "claude":
+        return bool(find_claude_runner())
+    return False
+
 def find_agent_runner():
-    """Detecta el motor de IA preferido: Antigravity CLI (AGY) o fallback a OpenCode."""
-    if shutil.which("agy") or (Path.home() / ".local/bin/agy").is_file():
-        return "agy"
-    if shutil.which("opencode") or (Path.home() / ".local/bin/opencode").is_file():
-        return "opencode"
+    """Detecta el motor de IA según la preferencia del usuario (primero = predefinido, resto = auxiliares).
+
+    Orden configurable vía 'chelo-harness setup' o la variable CHELO_AGENT_ORDER (ej: 'claude,agy').
+    """
+    for engine in get_agent_order():
+        if agent_engine_exists(engine):
+            return engine
+    return None
+
+def find_claude_runner():
+    """Detecta claude (Claude Code CLI) en PATH o ~/.local/bin."""
+    if shutil.which("claude"):
+        return "claude"
+    candidates = [
+        Path.home() / ".local/bin/claude"
+    ]
+    for c in candidates:
+        if c.is_file() and os.access(c, os.X_OK):
+            return str(c)
     return None
 
 def find_opencode_runner():
@@ -578,41 +674,202 @@ def find_opencode_runner():
             return str(c)
     return None
 
+def agent_engine_label(engine):
+    """Etiqueta legible del motor de agente detectado."""
+    return {"agy": "Antigravity CLI (AGY)", "opencode": "OpenCode", "claude": "Claude Code CLI"}.get(engine, engine)
+
+def build_agent_cmd(engine, prompt, interactive=False):
+    """Arma el comando concreto para ejecutar un prompt en el motor indicado."""
+    if engine == "agy":
+        return ["agy", "--prompt-interactive", prompt] if interactive else ["agy", "--print", prompt]
+    if engine == "claude":
+        return ["claude"] if interactive else ["claude", "-p", "--dangerously-skip-permissions"]
+    if engine == "opencode":
+        # 'run' acepta prompt como argumento y mantiene sesión interactiva si no se pasa
+        return ["opencode", "run", prompt]
+    return None
+
+def run_agent_command(engine, prompt, interactive=False):
+    """Lanza un prompt en el motor de agente detectado (AGY / OpenCode / Claude Code).
+
+    - interactive=True: sesión conversacional viva (Lead-Architect, Story).
+    - interactive=False: ejecución no-interactiva confinada (agentes por rol, self-healing).
+
+    Fallback en caliente: si el motor elegido falla (binario roto, error de lanzamiento o
+    salida no-cero), reintenta con el siguiente motor del orden del usuario
+    (CHELO_AGENT_ORDER / config.json). En sesiones interactivas solo se cae al fallback
+    cuando el binario no llega a arrancar (FileNotFoundError); si arrancó y falló a
+    mitad de conversación, se respeta el resultado para no repetir el prompt en otro motor.
+    """
+    order = get_agent_order()
+    if engine in order:
+        candidates = order[order.index(engine):]
+    else:
+        candidates = [engine] + [e for e in order if e != engine]
+
+    last_engine = engine
+    for idx, candidate in enumerate(candidates):
+        cmd = build_agent_cmd(candidate, prompt, interactive)
+        if not cmd or not agent_engine_exists(candidate):
+            continue
+
+        if idx > 0:
+            smooth_print(f"{YELLOW}↪ Reintentando con motor auxiliar: {agent_engine_label(candidate)}...{NC}", 0.05)
+
+        try:
+            result = subprocess.run(cmd, input=prompt if candidate == "claude" else None, text=True)
+        except FileNotFoundError:
+            if interactive:
+                print(f"{RED}El binario de {agent_engine_label(candidate)} no se pudo lanzar.{NC}")
+                continue
+            last_engine = candidate
+            continue
+
+        if result.returncode == 0:
+            return result.returncode
+
+        last_engine = candidate
+        if interactive:
+            # El binario arrancó y terminó con error a mitad de sesión: no repetir el prompt en otro motor.
+            print(f"{YELLOW}{agent_engine_label(candidate)} terminó con código {result.returncode}.{NC}")
+            return result.returncode
+
+        if idx < len(candidates) - 1:
+            print(f"{YELLOW}{agent_engine_label(candidate)} falló (código {result.returncode}); probando motor auxiliar...{NC}")
+
+    return 1 if last_engine != engine else None
+
+# Versiones fijadas en install.sh, para comparar contra lo instalado (aviso de actualización).
+PINNED_VERSIONS = {
+    "hurl": "8.0.1",
+    "prism": "5.12.0",
+    "gh": "2.103.0",
+}
+
+def get_tool_version(binary, version_flag="--version", timeout=4):
+    """Ejecuta '<binario> <flag>' y devuelve (versión, error_de_lanzamiento)."""
+    try:
+        res = subprocess.run([binary, version_flag], capture_output=True, text=True, timeout=timeout)
+        out = (res.stdout or "") + (res.stderr or "")
+        m = re.search(r"v?(\d+\.\d+(?:\.\d+)?)", out)
+        if m:
+            return m.group(1), None
+        if res.returncode != 0:
+            first_line = next((l for l in (res.stderr or res.stdout or "").splitlines() if l.strip()), "")
+            return None, (first_line[:100] or f"código {res.returncode}")
+        return None, None
+    except Exception:
+        return None, None
+
+def get_latest_github_release(repo, timeout=3):
+    """Consulta la última release publicada en GitHub (API pública). Devuelve None si no hay red; 'none' si el repo no tiene releases."""
+    try:
+        import urllib.request
+        req = urllib.request.Request(
+            f"https://api.github.com/repos/{repo}/releases/latest",
+            headers={"Accept": "application/vnd.github+json", "User-Agent": "chelo-harness-doctor"},
+        )
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            tag = json.loads(r.read().decode("utf-8")).get("tag_name", "")
+        m = re.search(r"v?(\d+\.\d+(?:\.\d+)?)", tag)
+        return m.group(1) if m else None
+    except urllib.error.HTTPError as ex:
+        if ex.code == 404:
+            return "none"  # el repo existe pero nunca publicó releases
+        return None
+    except Exception:
+        return None
+
+def _version_tuple(v):
+    return tuple(int(x) for x in v.split("."))
+
+def format_doctor_line(label, binary, version_flag="--version", pinned=None, latest_repo=None):
+    """Devuelve el texto de estado de una herramienta con su versión y si hay actualización."""
+    if not binary:
+        return None
+    installed, launch_error = get_tool_version(binary, version_flag)
+    if launch_error:
+        return f"{RED}✗ {label}:{NC} instalado pero no arranca ({binary}): {launch_error}"
+    if not installed:
+        return f"{GREEN}✓ {label}:{NC} instalado ({binary}) — versión no informada por el binario"
+
+    note = ""
+    if pinned and _version_tuple(installed) < _version_tuple(pinned):
+        note = f" — {YELLOW}recomendado ≥ {pinned} (corré 'chelo-harness update'){NC}"
+    elif latest_repo:
+        latest = get_latest_github_release(latest_repo)
+        if latest and latest != "none" and _version_tuple(latest) > _version_tuple(installed):
+            note = f" — {CYAN}hay nueva versión: {latest} (corré 'chelo-harness update'){NC}"
+    return f"{GREEN}✓ {label}:{NC} {installed} ({binary}){note}"
+
+def get_latest_harness_release(timeout=3):
+    """Última release publicada del propio chelo-harness (tag vX.Y.Z). None sin red; 'none' sin releases."""
+    return get_latest_github_release("jmrodev/chelo-harness", timeout=timeout)
+
 def cmd_doctor(auto_fix=False):
     banner()
     print(f"{BLUE}🔍 CHEQUEO DE ENTORNO, HERRAMIENTAS Y CLAVES (DOCTOR){NC}\n")
 
+    # 0. El propio chelo-harness
+    harness_line = f"{GREEN}✓ Chelo-Harness:{NC} {CH_VERSION}"
+    latest_harness = get_latest_harness_release()
+    if latest_harness and latest_harness != "none" and _version_tuple(latest_harness) > _version_tuple(CH_VERSION):
+        harness_line += f" — {CYAN}hay nueva versión: {latest_harness} (corré 'chelo-harness update'){NC}"
+    elif latest_harness == "none":
+        harness_line += f" {CYAN}(sin releases publicadas aún en GitHub){NC}"
+    elif latest_harness is None:
+        harness_line += f" {CYAN}(sin conexión para verificar actualizaciones){NC}"
+    print(f"  {harness_line}")
+
     # 1. Hurl
     hurl_runner = find_hurl_runner()
-    if hurl_runner:
-        print(f"  {GREEN}✓ Hurl:{NC} Instalado y listo ({hurl_runner}).")
+    line = format_doctor_line("Hurl", hurl_runner, pinned=PINNED_VERSIONS["hurl"], latest_repo="Orange-OpenSource/hurl") if hurl_runner else None
+    if line:
+        print(f"  {line}")
     else:
         print(f"  {YELLOW}○ Hurl no detectado (ejecutá 'chelo-harness setup').{NC}")
 
     # 2. GitHub CLI
-    if shutil.which("gh") or (Path.home() / ".local/bin/gh").is_file():
-        print(f"  {GREEN}✓ GitHub CLI (gh):{NC} Instalado.")
+    gh_bin = shutil.which("gh") or ((Path.home() / ".local/bin/gh").is_file() and str(Path.home() / ".local/bin/gh"))
+    line = format_doctor_line("GitHub CLI (gh)", gh_bin, pinned=PINNED_VERSIONS["gh"], latest_repo="cli/cli") if gh_bin else None
+    if line:
+        print(f"  {line}")
     else:
         print(f"  {YELLOW}○ GitHub CLI (gh) no detectado (ejecutá 'chelo-harness setup').{NC}")
 
     # 3. OpenCode
     opencode_bin = find_opencode_runner()
-    if opencode_bin:
-        print(f"  {GREEN}✓ OpenCode CLI:{NC} Instalado y listo ({opencode_bin}).")
+    line = format_doctor_line("OpenCode CLI", opencode_bin, version_flag="--version") if opencode_bin else None
+    if line:
+        print(f"  {line}")
     else:
         print(f"  {YELLOW}○ OpenCode no detectado (ejecutá 'chelo-harness setup').{NC}")
+
+    # 3b. Claude Code
+    claude_bin = find_claude_runner()
+    line = format_doctor_line("Claude Code CLI", claude_bin, version_flag="--version") if claude_bin else None
+    if line:
+        print(f"  {line}")
+    else:
+        print(f"  {BLUE}○ Claude Code no detectado (instalalo con: curl -fsSL https://claude.ai/install.sh | bash).{NC}")
 
     # 4. Prism
     prism_runner = find_prism_runner()
     if prism_runner:
-        runner_name = " ".join(prism_runner)
-        print(f"  {GREEN}✓ Prism:{NC} Disponible ({runner_name}) para mock/proxy de OpenAPI.")
+        # Solo medimos versión cuando es binario directo (npx --yes sería lento/instalador)
+        if prism_runner[0] in ("prism",) or prism_runner[0].endswith("/prism"):
+            line = format_doctor_line("Prism", prism_runner[0], version_flag="--version", pinned=PINNED_VERSIONS["prism"], latest_repo="stoplightio/prism")
+        else:
+            line = f"{GREEN}✓ Prism:{NC} disponible vía npx ({' '.join(prism_runner)})"
+        print(f"  {line}")
     else:
         print(f"  {GREEN}✓ Mock Server Nativo:{NC} Disponible en Python puro.")
 
     # 5. Antigravity (AGY)
-    if shutil.which("agy") or (Path.home() / ".local/bin/agy").is_file():
-        print(f"  {GREEN}✓ Antigravity CLI (AGY):{NC} Instalado y listo.")
+    agy_bin = shutil.which("agy") or ((Path.home() / ".local/bin/agy").is_file() and str(Path.home() / ".local/bin/agy"))
+    if agy_bin:
+        line = format_doctor_line("Antigravity CLI (AGY)", agy_bin, version_flag="--version")
+        print(f"  {line}")
     else:
         # Chequear si la CPU tiene soporte para la instrucción pclmul
         has_pclmul = False
@@ -1224,7 +1481,7 @@ def cmd_interactive_session():
     else:
         agent_engine = find_agent_runner()
         if agent_engine:
-            engine_label = "Antigravity CLI (AGY)" if agent_engine == "agy" else "OpenCode"
+            engine_label = agent_engine_label(agent_engine)
             smooth_print(f"{GREEN}Iniciando sesión viva con el Lead-Architect ({engine_label})...{NC}\n", 0.1)
             test_instruction = (
                 "\nATENCIÓN: Estamos en MODO TEST / FULL-BATTERY para poner a prueba el arnés al 100%.\n"
@@ -1241,15 +1498,12 @@ def cmd_interactive_session():
                 f"Saludalo con tono profesional y preguntale qué objetivo o feature técnica/negocio planea encarar hoy."
             )
             try:
-                if agent_engine == "agy":
-                    subprocess.run(["agy", "--prompt-interactive", intro])
-                else:
-                    subprocess.run(["opencode", "run", intro])
+                run_agent_command(agent_engine, intro, interactive=True)
             except KeyboardInterrupt:
                 pass
             audit_changes_rule()
         else:
-            smooth_print(f"{YELLOW}Motor de agente (AGY/OpenCode) no detectado.{NC}", 0.05)
+            smooth_print(f"{YELLOW}Motor de agente (AGY/OpenCode/Claude) no detectado.{NC}", 0.05)
             if shutil.which("wl-copy") and system_prompt:
                 subprocess.run(f"printf '%s' \"{system_prompt}\" | wl-copy", shell=True)
                 smooth_print(f"{GREEN}✓ Prompt del Lead-Architect copiado al portapapeles.{NC} Pegalo en tu chat de AGY o Claude.", 0.05)
@@ -1279,18 +1533,19 @@ def cmd_story():
     stories_dir.mkdir(parents=True, exist_ok=True)
 
     system_prompt = get_agent_prompt("story-agent")
-    runner_opencode = find_opencode_runner()
+    agent_engine = find_agent_runner()
 
-    if runner_opencode:
-        print(f"{GREEN}Iniciando sesión conversacional interactiva con el Story-Agent (OpenCode)...{NC}\n")
+    if agent_engine:
+        engine_label = agent_engine_label(agent_engine)
+        print(f"{GREEN}Iniciando sesión conversacional interactiva con el Story-Agent ({engine_label})...{NC}\n")
         intro_prompt = (
             f"{system_prompt}\n\n"
             f"El usuario quiere definir, modificar o auditar una Historia de Usuario para el proyecto actual.\n"
             f"Saludalo brevemente y hacé tu primera pregunta para entender el problema de negocio y el actor beneficiario."
         )
-        subprocess.run([runner_opencode, "run", intro_prompt])
+        run_agent_command(agent_engine, intro_prompt, interactive=True)
     else:
-        print(f"{YELLOW}OpenCode no está instalado para correr el agente por terminal.{NC}")
+        print(f"{YELLOW}No hay motor de agente (AGY/OpenCode/Claude) instalado para correrlo por terminal.{NC}")
         if shutil.which("wl-copy") and system_prompt:
             subprocess.run(f"printf '%s' \"{system_prompt}\" | wl-copy", shell=True)
             print(f"{GREEN}✓ Prompt del Story-Agent copiado al portapapeles.{NC} Pegalo en tu chat de AGY o Claude.")
@@ -1323,12 +1578,9 @@ def cmd_agent(role):
     agent_engine = find_agent_runner()
 
     if agent_engine:
-        engine_label = "Antigravity CLI (AGY)" if agent_engine == "agy" else "OpenCode"
+        engine_label = agent_engine_label(agent_engine)
         print(f"{GREEN}Ejecutando con {engine_label} confinado en sus reglas...{NC}")
-        if agent_engine == "agy":
-            subprocess.run(["agy", "--print", prompt_content])
-        else:
-            subprocess.run(["opencode", "run", prompt_content])
+        run_agent_command(agent_engine, prompt_content)
         audit_changes_rule()
 
         # Feedback Loop para roles de implementación / QA
@@ -1365,10 +1617,7 @@ def cmd_agent(role):
                         f"Preservá el confinamiento (máximo 10 archivos)."
                     )
                     print(f"\n{YELLOW}🔄 Test fallido detectado. Inyectando feedback de error al agente para auto-corrección...{NC}\n")
-                    if agent_engine == "agy":
-                        subprocess.run(["agy", "--print", feedback_prompt])
-                    else:
-                        subprocess.run([runner_opencode, "run", feedback_prompt])
+                    run_agent_command(agent_engine, feedback_prompt)
                     audit_changes_rule()
     else:
         if shutil.which("wl-copy"):
@@ -1419,11 +1668,11 @@ def cmd_update():
 
 def print_help():
     banner()
-    print("COMANDOS DISPONIBLES:")
+    print(f"COMANDOS DISPONIBLES (chelo-harness v{CH_VERSION}):")
     print("  chelo-harness                   Inicia sesión ágil guiada (Requerimientos -> Contrato -> Agente)")
     print("  chelo-harness init              Inicializa un proyecto nuevo (git, docs/, tests/, openapi.yaml)")
     print("  chelo-harness setup             Asistente universal de claves (Gemini API Key para OpenCode)")
-    print("  chelo-harness doctor            Diagnóstico de herramientas (gh, prism, hurl, opencode, keys)")
+    print("  chelo-harness doctor            Diagnóstico de herramientas (gh, prism, hurl, opencode, agy, claude, keys)")
     print("  chelo-harness update            Actualiza chelo-harness y todas sus herramientas al día")
     print("  chelo-harness sync              Sincronización Daily Scrum (Slack #practicas + Milestones GitHub)")
     print("  chelo-harness board [open|init] Abre el Daily Board o inyecta su GitHub Pages con one-liner")
@@ -1437,6 +1686,10 @@ def print_help():
     print("  chelo-harness status            Inspecciona el estado del workspace bajo las reglas de Chelo")
 
 def main():
+    if "--version" in sys.argv or "-V" in sys.argv:
+        print(f"chelo-harness v{CH_VERSION}")
+        sys.exit(0)
+
     if len(sys.argv) == 1:
         cmd_interactive_session()
         sys.exit(0)
