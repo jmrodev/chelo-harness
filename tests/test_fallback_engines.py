@@ -79,6 +79,36 @@ os.environ["CHELO_AGENT_ORDER"] = "agy,claude"
 rc = chelo.run_agent_command("agy", "prompt", interactive=False)
 check("cascada agy->claude agotada devuelve 1", rc == 1, f"rc={rc}")
 
+# 7. Modos de visibilidad: Zen captura la salida y la muestra al final
+import io, contextlib
+os.environ["CHELO_AGENT_ORDER"] = "opencode"
+chelo.VIEW_MODE = "zen"
+buf = io.StringIO()
+with contextlib.redirect_stdout(buf):
+    rc = chelo.run_agent_command("opencode", "prompt", interactive=False)
+out = buf.getvalue()
+check("zen captura salida y la emite al final", rc == 0 and "resuelto por opencode" in out, out.strip())
+check("zen expone LAST_AGENT_OUTPUT", "resuelto por opencode" in chelo.LAST_AGENT_OUTPUT)
+
+# 8. Dashboard: fallback textual cuando no hay TTY
+chelo.VIEW_MODE = "dashboard"
+buf = io.StringIO()
+with contextlib.redirect_stdout(buf):
+    chelo.show_dashboard("Demo", [("Story", "DONE")], {"agent": ["linea de log"]}, wait=False)
+out = buf.getvalue()
+check("dashboard fallback textual sin TTY", "DASHBOARD" in out and "linea de log" in out, out.strip())
+
+# 9. Parseo de flags de modo
+old_argv = sys.argv
+sys.argv = ["chelo", "--zen"]
+check("flag --zen", chelo.view_mode_from_args() == "zen")
+sys.argv = ["chelo", "--dashboard"]
+check("flag --dashboard", chelo.view_mode_from_args() == "dashboard")
+sys.argv = ["chelo", "--control"]
+check("flag --control", chelo.view_mode_from_args() == "control")
+sys.argv = old_argv
+chelo.VIEW_MODE = "chusma"
+
 print()
 if fails:
     print(f"{len(fails)} test(s) fallaron: {fails}")

@@ -79,6 +79,23 @@ Si el motor elegido falla durante una ejecución confinada, el harness reintenta
 
 > 💡 **Claude Code sin API key**: el motor `claude` usa la autenticación propia del CLI de Claude Code (su sesión logueada, incluido un setup de desarrollo con free tier). No necesita `ANTHROPIC_API_KEY`.
 
+### Modos de Visibilidad
+
+Al iniciar una sesión guiada el harness pregunta cómo querés ver el workflow. También se puede forzar por flag:
+
+| Flag | Modo | Comportamiento |
+| :--- | :--- | :--- |
+| `--zen` / `-q` | 🧘 Zen | Sin pausas ni ruido intermedio; la salida del agente se muestra al final. |
+| `--chusma` / `-v` | 👀 Chusma | Streaming en vivo de todo lo que hacen los agentes (default histórico). |
+| `--control` / `-c` | 🔍 Control Total | Antes de verificar el contrato muestra `git diff` y pide aprobación explícita. |
+| `--dashboard` / `-d` | 🎛️ Dashboard TUI | Panel curses con hitos y logs de agente/QA. |
+
+```bash
+chelo-harness --zen
+chelo-harness agent back --control
+chelo-harness agent qa --dashboard
+```
+
 ---
 
 ## 📚 Documentación Detallada

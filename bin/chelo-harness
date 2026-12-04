@@ -88,6 +88,12 @@ BACKEND_PORT = 8000
 ALL_AGENT_ENGINES = ["agy", "opencode", "claude"]
 CH_VERSION = "0.1.0"
 
+# Modo de visibilidad activo: zen | chusma | control | dashboard.
+# 'chusma' es el comportamiento histórico (streaming en vivo de los agentes).
+VIEW_MODE = "chusma"
+LAST_AGENT_OUTPUT = ""
+VIEW_MODE_FLAGS = {"--zen", "-q", "--chusma", "--verbose", "-v", "--control", "--diff", "-c", "--dashboard", "-d"}
+
 def render_markdown_smooth(text):
     """Renderiza Markdown con formato rico ANSI, resaltado de sintaxis y tablas."""
     try:
@@ -119,9 +125,9 @@ def stream_typewriter(text, char_delay=0.002, line_delay=0.05):
         time.sleep(line_delay)
 
 def smooth_print(text="", delay=0.15):
-    """Imprime texto con cadencia humana pausada y natural."""
+    """Imprime texto con cadencia humana pausada y natural (sin pausas en modo Zen)."""
     print(text, flush=True)
-    if delay > 0:
+    if delay > 0 and VIEW_MODE != "zen":
         time.sleep(delay)
 
 def banner():
@@ -678,6 +684,58 @@ def agent_engine_label(engine):
     """Etiqueta legible del motor de agente detectado."""
     return {"agy": "Antigravity CLI (AGY)", "opencode": "OpenCode", "claude": "Claude Code CLI"}.get(engine, engine)
 
+def view_mode_from_args():
+    """Devuelve el modo pedido por flags CLI, o None si no se especificó."""
+    if "--zen" in sys.argv or "-q" in sys.argv:
+        return "zen"
+    if "--chusma" in sys.argv or "--verbose" in sys.argv or "-v" in sys.argv:
+        return "chusma"
+    if "--control" in sys.argv or "--diff" in sys.argv or "-c" in sys.argv:
+        return "control"
+    if "--dashboard" in sys.argv or "-d" in sys.argv:
+        return "dashboard"
+    return None
+
+def control_checkpoint(label="Revisión de cambios"):
+    """Pausa de aprobación humana (solo en modo Control Total).
+
+    Muestra el diff actual y permite verlo completo o abortar antes de continuar.
+    """
+    if VIEW_MODE != "control":
+        return
+    print(f"\n{BOLD}{CYAN}🔍 [MODO CONTROL TOTAL] {label}{NC}")
+    subprocess.run(["git", "diff", "--stat"])
+    subprocess.run(["git", "status", "--short"])
+    sub_choice = input(f"{BOLD}¿Ver el diff completo? [s/N]: {NC}").strip().lower()
+    if sub_choice == "s":
+        show_diff_viewer()
+    aprob = input(f"{BOLD}¿Aprobás continuar? [S/n]: {NC}").strip().lower()
+    if aprob == "n":
+        print(f"{YELLOW}Ejecución pausada por el usuario.{NC}")
+        sys.exit(0)
+
+def show_dashboard(title, steps, logs_dict=None, wait=True):
+    """Muestra el Dashboard TUI cuando el modo lo pide; nunca rompe el flujo."""
+    if VIEW_MODE != "dashboard":
+        return
+    logs_dict = logs_dict or {}
+    if ui_dashboard is None or not sys.stdout.isatty():
+        # Fallback textual para terminales no interactivas
+        print(f"\n{CYAN}{BOLD}🎛️  DASHBOARD — {title}{NC}")
+        print(f"   Hitos: {' | '.join(f'{n}:{s}' for n, s in steps)}")
+        for key, lines in logs_dict.items():
+            tail = [l for l in lines if l.strip()][-8:]
+            if tail:
+                print(f"   [{key}]")
+                for line in tail:
+                    print(f"     {line}")
+        return
+    try:
+        ui_dashboard.run_curses_dashboard(title, steps, logs_dict, wait_for_key=wait)
+    except Exception:
+        # El dashboard es cosmético: si curses falla seguimos con el flujo normal.
+        pass
+
 def build_agent_cmd(engine, prompt, interactive=False):
     """Arma el comando concreto para ejecutar un prompt en el motor indicado."""
     if engine == "agy":
@@ -709,6 +767,8 @@ def run_agent_command(engine, prompt, interactive=False):
     else:
         candidates = [engine] + [e for e in order if e != engine]
 
+    global LAST_AGENT_OUTPUT
+
     for idx, candidate in enumerate(candidates):
         cmd = build_agent_cmd(candidate, prompt, interactive)
         if not cmd or not agent_engine_exists(candidate):
@@ -717,20 +777,29 @@ def run_agent_command(engine, prompt, interactive=False):
         if idx > 0:
             smooth_print(f"{YELLOW}↪ Reintentando con motor auxiliar: {agent_engine_label(candidate)}...{NC}", 0.05)
 
+        # Zen y Dashboard capturan la salida para mostrarla al final / en el panel.
+        capture = (not interactive) and VIEW_MODE in ("zen", "dashboard")
         try:
             # Solo el modo no-interactivo de Claude recibe el prompt por stdin; el resto ya lo
             # lleva como argumento. En sesiones interactivas hay que heredar el TTY real.
             stdin_input = prompt if (candidate == "claude" and not interactive) else None
-            result = subprocess.run(cmd, input=stdin_input, text=True)
+            if capture:
+                result = subprocess.run(cmd, input=stdin_input, text=True, capture_output=True)
+                LAST_AGENT_OUTPUT = (result.stdout or "") + (result.stderr or "")
+            else:
+                result = subprocess.run(cmd, input=stdin_input, text=True)
+                LAST_AGENT_OUTPUT = ""
         except (FileNotFoundError, OSError):
             if interactive:
                 print(f"{RED}El binario de {agent_engine_label(candidate)} no se pudo lanzar.{NC}")
             continue
 
         if result.returncode == 0:
+            if capture and VIEW_MODE == "zen" and LAST_AGENT_OUTPUT.strip():
+                print(f"\n{CYAN}── Salida del agente ({agent_engine_label(candidate)}) ──{NC}")
+                print(LAST_AGENT_OUTPUT.strip())
             return result.returncode
 
-        last_engine = candidate
         if interactive:
             # El binario arrancó y terminó con error a mitad de sesión: no repetir el prompt en otro motor.
             print(f"{YELLOW}{agent_engine_label(candidate)} terminó con código {result.returncode}.{NC}")
@@ -739,7 +808,7 @@ def run_agent_command(engine, prompt, interactive=False):
         if idx < len(candidates) - 1:
             print(f"{YELLOW}{agent_engine_label(candidate)} falló (código {result.returncode}); probando motor auxiliar...{NC}")
 
-    return 1 if last_engine != engine else None
+    return 1
 
 # Versiones fijadas en install.sh, para comparar contra lo instalado (aviso de actualización).
 PINNED_VERSIONS = {
@@ -1212,14 +1281,9 @@ def cmd_test():
 
 def select_view_mode():
     """Permite al desarrollador elegir de forma agnóstica cómo visualizar y controlar el workflow."""
-    if "--zen" in sys.argv or "-q" in sys.argv:
-        return "zen"
-    if "--chusma" in sys.argv or "--verbose" in sys.argv or "-v" in sys.argv:
-        return "chusma"
-    if "--control" in sys.argv or "--diff" in sys.argv or "-c" in sys.argv:
-        return "control"
-    if "--dashboard" in sys.argv or "-d" in sys.argv:
-        return "dashboard"
+    forced = view_mode_from_args()
+    if forced:
+        return forced
 
     print(f"{BOLD}{CYAN}¿Qué nivel de visibilidad y control querés sobre el workflow?{NC}")
     print(f"  [1] 🧘 {BOLD}Modo Zen (Piloto Automático){NC}: Cero ruido. Que suceda todo y avise al final.")
@@ -1237,6 +1301,7 @@ def select_view_mode():
     return "zen"
 
 def cmd_interactive_session():
+    global VIEW_MODE
     banner()
     check_git_repo()
     project = get_project_name()
@@ -1244,8 +1309,8 @@ def cmd_interactive_session():
     smooth_print(f"📂 Proyecto detectado: {BOLD}{GREEN}{project}{NC}\n", 0.05)
     cmd_daily_sync()
 
-    view_mode = select_view_mode()
-    smooth_print(f"\n   {GREEN}✓ Modo visual activo:{NC} {view_mode.upper()}\n", 0.08)
+    VIEW_MODE = select_view_mode()
+    smooth_print(f"\n   {GREEN}✓ Modo visual activo:{NC} {VIEW_MODE.upper()}\n", 0.08)
 
     smooth_print(f"{MAGENTA}{BOLD}🧙 ORQUESTACIÓN VIVA: LEAD-ARCHITECT (CHELO-HARNESS){NC}", 0.04)
     smooth_print(f"{CYAN}El Lead-Architect analizará el workspace contigo para definir gobernanza (AGENTS.md),{NC}", 0.03)
@@ -1383,7 +1448,15 @@ def cmd_interactive_session():
 
                             print("")
                             smooth_print(f"{BOLD}{GREEN}🎉 Ciclo Spec-First generado con éxito. Verificando contrato con Prism Mock y Hurl...{NC}\n", 0.05)
-                            
+
+                            control_checkpoint("Artefactos generados — revisá el diff antes de correr los tests")
+                            show_dashboard(
+                                "Ciclo Spec-First",
+                                [("Story", "DONE"), ("Spec", "DONE"), ("QA", "DONE"), ("Tests", "PENDING")],
+                                {"agent": [], "qa": []},
+                                wait=False,
+                            )
+
                             # BUCLE DE AUTO-REPARACIÓN (SELF-HEALING) DE TESTS DE CONTRATO (QA-TESTER)
                             max_qa_retries = 3
                             passed_tests = False
@@ -1512,6 +1585,12 @@ def cmd_interactive_session():
                 run_agent_command(agent_engine, intro, interactive=True)
             except KeyboardInterrupt:
                 pass
+            control_checkpoint("Revisión tras la sesión del Lead-Architect")
+            show_dashboard(
+                "Sesión Lead-Architect",
+                [("Lead-Architect", "DONE"), ("Definición / Artefactos", "PENDING")],
+                {"agent": []},
+            )
             audit_changes_rule()
         else:
             smooth_print(f"{YELLOW}Motor de agente (AGY/OpenCode/Claude) no detectado.{NC}", 0.05)
@@ -1593,19 +1672,15 @@ def cmd_agent(role):
         print(f"{GREEN}Ejecutando con {engine_label} confinado en sus reglas...{NC}")
         run_agent_command(agent_engine, prompt_content)
         audit_changes_rule()
+        show_dashboard(
+            f"Agente {role}",
+            [(role, "DONE"), ("Verificación de contrato", "PENDING")],
+            {"agent": LAST_AGENT_OUTPUT.splitlines() if LAST_AGENT_OUTPUT else []},
+        )
 
         # Feedback Loop para roles de implementación / QA
         if role in ["back", "qa", "front"]:
-            if "--control" in sys.argv or "-c" in sys.argv:
-                print(f"\n{BOLD}{CYAN}🔍 [MODO CONTROL TOTAL] Revisión de cambios antes de verificar contrato:{NC}")
-                subprocess.run(["git", "diff", "--stat"])
-                sub_choice = input(f"\n¿Querés ver el diff completo? [s/N]: ").strip().lower()
-                if sub_choice == "s":
-                    show_diff_viewer()
-                aprob = input(f"{BOLD}¿Aprobás continuar a la fase de pruebas? [S/n]: {NC}").strip().lower()
-                if aprob == "n":
-                    print(f"{YELLOW}Ejecución pausada por el usuario.{NC}")
-                    sys.exit(0)
+            control_checkpoint("Revisión de cambios antes de verificar contrato")
 
             max_retries = 3
             for attempt in range(1, max_retries + 1):
@@ -1695,17 +1770,26 @@ def print_help():
     print("  chelo-harness gate              Ejecuta Quality Gate completo (Freno de 10 cambios + Tests Hurl)")
     print("  chelo-harness commit \"<msg>\"    Commitea con validaciones de gobernanza pre-commit")
     print("  chelo-harness status            Inspecciona el estado del workspace bajo las reglas de Chelo")
+    print("")
+    print("  Visibilidad: --zen (piloto automático) | --chusma (streaming) | --control (diff+OK) | --dashboard (TUI)")
 
 def main():
+    global VIEW_MODE
+    forced_mode = view_mode_from_args()
+    if forced_mode:
+        VIEW_MODE = forced_mode
+
     if "--version" in sys.argv or "-V" in sys.argv:
         print(f"chelo-harness v{CH_VERSION}")
         sys.exit(0)
 
-    if len(sys.argv) == 1:
+    # Los flags de visibilidad se pueden poner en cualquier posición y no cuentan como comando.
+    args = [a for a in sys.argv[1:] if a not in VIEW_MODE_FLAGS]
+    if not args:
         cmd_interactive_session()
         sys.exit(0)
 
-    cmd = sys.argv[1]
+    cmd = args[0]
     if cmd in ["ask", "learn", "start", "run", "menu"]:
         cmd_interactive_session()
     elif cmd == "init":
@@ -1721,27 +1805,27 @@ def main():
     elif cmd in ["story", "historias", "po"]:
         cmd_story()
     elif cmd in ["agent", "agente"]:
-        if len(sys.argv) < 3:
+        if len(args) < 2:
             print(f"{RED}Falta el rol. Uso: chelo-harness agent <story|spec|qa|front|back>{NC}")
             sys.exit(1)
-        cmd_agent(sys.argv[2])
+        cmd_agent(args[1])
     elif cmd == "board":
-        sub = sys.argv[2] if len(sys.argv) > 2 else "open"
+        sub = args[1] if len(args) > 1 else "open"
         cmd_board(sub)
     elif cmd == "mock":
         cmd_mock()
     elif cmd == "proxy":
-        backend = sys.argv[2] if len(sys.argv) > 2 else f"http://localhost:{BACKEND_PORT}"
+        backend = args[1] if len(args) > 1 else f"http://localhost:{BACKEND_PORT}"
         cmd_proxy(backend)
     elif cmd == "test":
         cmd_test()
     elif cmd == "gate":
         cmd_gate()
     elif cmd == "commit":
-        if len(sys.argv) < 3:
+        if len(args) < 2:
             print(f"{RED}Falta el mensaje de commit. Uso: chelo-harness commit \"tipo(scope): mensaje\"{NC}")
             sys.exit(1)
-        cmd_commit(sys.argv[2])
+        cmd_commit(args[1])
     elif cmd == "status":
         banner()
         check_git_repo()
