@@ -37,46 +37,130 @@ case "$ARCH" in
   *) ARCH_ALT="amd64" ;;
 esac
 
+# Prism publica assets con etiquetas desfasadas: el tag v5.15.11 entrega un binario
+# que se identifica como 5.15.10. Fijamos ambos para comparar de forma consistente.
+PRISM_TAG="5.15.11"
+PRISM_VERSION="5.15.10"
+
+# --- Helpers: detectar binarios rotos y comparar versiones ---
+
+# Ruta efectiva de un comando: PATH primero, luego ~/.local/bin.
+resolve_bin() {
+  local name="$1"
+  if command -v "$name" >/dev/null 2>&1; then
+    command -v "$name"
+  elif [ -x "$BIN_DIR/$name" ]; then
+    printf '%s\n' "$BIN_DIR/$name"
+  fi
+}
+
+# 0 solo si el binario existe Y arranca (detecta librerías faltantes / ABI incompatible).
+bin_works() {
+  [ -n "${1:-}" ] && [ -x "$1" ] && "$1" --version >/dev/null 2>&1
+}
+
+# Primera versión X.Y(.Z) que reporte el binario, o vacío.
+bin_version() {
+  [ -n "${1:-}" ] && [ -x "$1" ] || return 0
+  "$1" --version 2>/dev/null | grep -oE '[0-9]+\.[0-9]+(\.[0-9]+)?' | head -n1 || true
+}
+
+# 0 si $1 < $2. Portable (sin depender de 'sort -V', que no existe en macOS viejo).
+version_lt() {
+  [ -n "${1:-}" ] && [ -n "${2:-}" ] || return 1
+  printf '%s %s\n' "$1" "$2" | awk '
+    function norm(v,   a,n,i) {
+      n=split(v,a,"."); while (n<3) { a[++n]=0 }
+      return a[1]*1000000 + a[2]*1000 + a[3]
+    }
+    { exit (norm($1) < norm($2)) ? 0 : 1 }
+  '
+}
+
+# Elimina una copia local rota que ocultaría el binario bueno del sistema.
+drop_broken_local() {
+  local name="$1"
+  if [ -e "$BIN_DIR/$name" ] && ! bin_works "$BIN_DIR/$name"; then
+    echo "   (quitando $BIN_DIR/$name roto para no tapar la versión del sistema)"
+    rm -f "$BIN_DIR/$name"
+  fi
+}
+
 install_hurl() {
-  echo "📦 Instalando paquete oficial de Hurl..."
-  HURL_VERSION="8.0.1"
+  echo "📦 Instalando/Reparando Hurl..."
+  HURL_VERSION="${HURL_VERSION:-8.0.1}"
   TMP_DIR="$(mktemp -d)"
 
-  # Si estamos en Debian/Ubuntu y hay sudo/apt, usar apt con el .deb oficial
+  # 1. Paquete nativo. En distros rolling (Arch/Manjaro) el binario oficial pide
+  #    libxml2.so.2 y el sistema ya trae libxml2.so.16 => falla al ejecutar.
+  if command -v pacman >/dev/null 2>&1 && pacman -Si hurl >/dev/null 2>&1; then
+    echo "   (usando paquete de la distro: hurl)"
+    if [ "$(id -u)" -eq 0 ]; then
+      pacman -S --noconfirm --needed hurl || true
+    elif command -v sudo >/dev/null 2>&1; then
+      sudo pacman -S --noconfirm --needed hurl || true
+    fi
+    drop_broken_local hurl
+    if bin_works "$(resolve_bin hurl)"; then
+      rm -rf "$TMP_DIR"
+      echo "  ✓ Hurl listo (paquete de la distro)"
+      return 0
+    fi
+  fi
+
+  # 2. Debian/Ubuntu: .deb oficial (arrastra la libxml2 compatible como dependencia)
   if [ -f /etc/debian_version ] && command -v apt >/dev/null 2>&1; then
     DEB_URL="https://github.com/Orange-OpenSource/hurl/releases/download/${HURL_VERSION}/hurl_${HURL_VERSION}_${ARCH_ALT}.deb"
     if curl -fsSL -o "$TMP_DIR/hurl.deb" "$DEB_URL" 2>/dev/null; then
       if [ "$(id -u)" -eq 0 ]; then
-        apt install -y "$TMP_DIR/hurl.deb"
+        apt install -y "$TMP_DIR/hurl.deb" || true
       elif command -v sudo >/dev/null 2>&1; then
-        sudo apt install -y "$TMP_DIR/hurl.deb"
+        sudo apt install -y "$TMP_DIR/hurl.deb" || true
+      fi
+      drop_broken_local hurl
+      if bin_works "$(resolve_bin hurl)"; then
+        rm -rf "$TMP_DIR"
+        echo "  ✓ Hurl listo (.deb oficial)"
+        return 0
       fi
     fi
   fi
 
-  # Fallback a binario en ~/.local/bin si no se instaló a nivel sistema
-  if ! command -v hurl >/dev/null 2>&1; then
-    echo "   (Instalando binario estático en $BIN_DIR/hurl)"
-    if [ "$OS" = "linux" ]; then
-      curl -fsSL "https://github.com/Orange-OpenSource/hurl/releases/download/${HURL_VERSION}/hurl-${HURL_VERSION}-${ARCH}-unknown-linux-gnu.tar.gz" | tar -xz -C "$TMP_DIR"
+  # 3. Fallback: binario oficial en ~/.local/bin
+  if [ "$OS" = "linux" ]; then
+    echo "   (instalando binario en $BIN_DIR/hurl)"
+    if curl -fsSL "https://github.com/Orange-OpenSource/hurl/releases/download/${HURL_VERSION}/hurl-${HURL_VERSION}-${ARCH}-unknown-linux-gnu.tar.gz" | tar -xz -C "$TMP_DIR"; then
       cp "$TMP_DIR/hurl-${HURL_VERSION}-${ARCH}-unknown-linux-gnu/bin/hurl" "$BIN_DIR/hurl"
       chmod +x "$BIN_DIR/hurl"
     fi
   fi
 
   rm -rf "$TMP_DIR"
-  echo "  ✓ Hurl instalado correctamente."
+  if bin_works "$BIN_DIR/hurl"; then
+    echo "  ✓ Hurl listo ($BIN_DIR/hurl)"
+    return 0
+  fi
+
+  echo "  ⚠ Hurl quedó instalado pero no arranca: falta una librería compatible (p. ej. libxml2)." >&2
+  echo "    Instalala con tu gestor (sudo pacman -S libxml2 / sudo apt install libxml2) y reintentá." >&2
+  return 0
 }
 
 install_prism() {
-  echo "📦 Instalando binario oficial standalone de Prism en $BIN_DIR..."
-  PRISM_URL="https://github.com/stoplightio/prism/releases/download/v5.12.0/prism-cli-linux"
+  echo "📦 Instalando Prism $PRISM_VERSION standalone en $BIN_DIR..."
+  PRISM_URL="https://github.com/stoplightio/prism/releases/download/v${PRISM_TAG}/prism-cli-linux"
   if [ "$OS" = "darwin" ]; then
-    PRISM_URL="https://github.com/stoplightio/prism/releases/download/v5.12.0/prism-cli-macos"
+    PRISM_URL="https://github.com/stoplightio/prism/releases/download/v${PRISM_TAG}/prism-cli-macos"
   fi
-  curl -fsSL "$PRISM_URL" -o "$BIN_DIR/prism"
-  chmod +x "$BIN_DIR/prism"
-  echo "  ✓ Prism standalone instalado correctamente (soporte 100% offline)."
+  if curl -fsSL "$PRISM_URL" -o "$BIN_DIR/prism"; then
+    chmod +x "$BIN_DIR/prism"
+    if bin_works "$BIN_DIR/prism"; then
+      echo "  ✓ Prism $PRISM_VERSION instalado ($BIN_DIR/prism)."
+      return 0
+    fi
+  fi
+  echo "  ⚠ No se pudo verificar Prism $PRISM_VERSION." >&2
+  return 0
 }
 
 install_gh() {
@@ -104,11 +188,12 @@ fi
 
 echo "Resolviendo y asegurando dependencias profesionales:"
 
-# 1. Hurl
-if [ "$UPGRADE_ALL" = true ] || (! command -v hurl >/dev/null 2>&1 && [ ! -x "$BIN_DIR/hurl" ]); then
+# 1. Hurl — no basta con que exista: si está roto (libs/ABI), se reinstala
+HURL_BIN="$(resolve_bin hurl)"
+if [ "$UPGRADE_ALL" = true ] || [ -z "$HURL_BIN" ] || ! bin_works "$HURL_BIN"; then
   install_hurl
 else
-  echo "  ✓ Hurl detectado"
+  echo "  ✓ Hurl detectado y funcional ($HURL_BIN)"
 fi
 
 # 2. GitHub CLI (gh)
@@ -125,11 +210,22 @@ elif [ "$UPGRADE_ALL" = true ] || ! command -v opencode >/dev/null 2>&1; then
   install_opencode
 fi
 
-# 4. Prism (Offline Standalone)
-if [ "$UPGRADE_ALL" = true ] || (! command -v prism >/dev/null 2>&1 && [ ! -x "$BIN_DIR/prism" ]); then
+# 4. Prism (Offline Standalone) — actualiza si la versión instalada es menor a la fijada
+PRISM_BIN="$(resolve_bin prism)"
+PRISM_INSTALLED=""
+if [ -n "$PRISM_BIN" ] && bin_works "$PRISM_BIN"; then
+  PRISM_INSTALLED="$(bin_version "$PRISM_BIN")"
+fi
+if [ "$UPGRADE_ALL" = true ] || [ -z "$PRISM_INSTALLED" ] || version_lt "$PRISM_INSTALLED" "$PRISM_VERSION"; then
   install_prism
+  if [ -x "$BIN_DIR/prism" ] && bin_works "$BIN_DIR/prism"; then
+    ACTIVE_PRISM="$(resolve_bin prism)"
+    if [ "$ACTIVE_PRISM" != "$BIN_DIR/prism" ]; then
+      echo "   ⚠ $ACTIVE_PRISM tiene prioridad en PATH sobre $BIN_DIR/prism; agregá ~/.local/bin al inicio del PATH."
+    fi
+  fi
 else
-  echo "  ✓ Prism CLI detectado"
+  echo "  ✓ Prism CLI detectado ($PRISM_INSTALLED)"
 fi
 
 install_agy() {

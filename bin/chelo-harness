@@ -744,7 +744,8 @@ def run_agent_command(engine, prompt, interactive=False):
 # Versiones fijadas en install.sh, para comparar contra lo instalado (aviso de actualización).
 PINNED_VERSIONS = {
     "hurl": "8.0.1",
-    "prism": "5.12.0",
+    # El asset de Prism con tag 5.15.11 se auto-reporta como 5.15.10.
+    "prism": "5.15.10",
     "gh": "2.103.0",
 }
 
@@ -864,7 +865,9 @@ def cmd_doctor(auto_fix=False):
     if prism_runner:
         # Solo medimos versión cuando es binario directo (npx --yes sería lento/instalador)
         if prism_runner[0] in ("prism",) or prism_runner[0].endswith("/prism"):
-            line = format_doctor_line("Prism", prism_runner[0], version_flag="--version", pinned=PINNED_VERSIONS["prism"], latest_repo="stoplightio/prism")
+            # Sin latest_repo: los tags de Prism van un release adelante del binario
+            # que entregan, así que comparar contra la última tag daría avisos falsos.
+            line = format_doctor_line("Prism", prism_runner[0], version_flag="--version", pinned=PINNED_VERSIONS["prism"])
         else:
             line = f"{GREEN}✓ Prism:{NC} disponible vía npx ({' '.join(prism_runner)})"
         print(f"  {line}")
